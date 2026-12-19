@@ -1,0 +1,258 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>BhulFix — Adaptive Tutor (PS-03)</title>
+  <style>
+    * { box-sizing: border-box; }
+    body {
+      font-family: system-ui, -apple-system, sans-serif;
+      background: #f3f7f4;
+      color: #18261e;
+      margin: 0;
+      padding: 24px 16px;
+    }
+    .wrap { max-width: 680px; margin: 0 auto; }
+    .card {
+      background: #ffffff;
+      border: 1px solid #d5e2d9;
+      border-radius: 12px;
+      padding: 20px;
+      margin-bottom: 16px;
+    }
+    h1 { margin: 0 0 6px; font-size: 22px; }
+    h2 { margin: 0 0 10px; font-size: 17px; }
+    p { margin: 6px 0; line-height: 1.5; }
+    .muted { color: #52665a; font-size: 14px; }
+    .row { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 10px; }
+    input, button {
+      font-size: 15px;
+      padding: 10px 12px;
+      border-radius: 8px;
+      border: 1px solid #b7cbbd;
+    }
+    input { flex: 1; min-width: 180px; }
+    button {
+      background: #146c43;
+      color: #ffffff;
+      border: none;
+      cursor: pointer;
+      font-weight: 600;
+    }
+    button.secondary {
+      background: #e6efe9;
+      color: #18261e;
+      border: 1px solid #c2d4c8;
+    }
+    .badge {
+      display: inline-block;
+      background: #e2f1e8;
+      color: #115736;
+      padding: 3px 9px;
+      border-radius: 999px;
+      font-size: 12px;
+      font-weight: 600;
+    }
+    .mistake {
+      border-left: 4px solid #c94a38;
+      background: #fdf4f2;
+      padding: 10px 12px;
+      border-radius: 6px;
+      margin-top: 8px;
+      font-size: 14px;
+    }
+    .mistake.fixed {
+      border-left-color: #146c43;
+      background: #eef8f2;
+    }
+    .status {
+      margin-top: 10px;
+      padding: 10px 12px;
+      border-radius: 8px;
+      background: #eef4ff;
+      font-size: 14px;
+      display: none;
+    }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <div class="card">
+      <span class="badge">PS-03 · Team Pixel queens</span>
+      <h1>BhulFix — Adaptive Mistake Tutor</h1>
+      <p class="muted">Remembers the reason behind a student's mistake and adapts the next question (Save → Return → Retrieve → Continue).</p>
+    </div>
+
+    <div class="card" id="loginBox">
+      <h2>1. Start with Student Name (Return &amp; Retrieve)</h2>
+      <div class="row">
+        <input id="studentInput" type="text" placeholder="e.g., Riya" />
+        <button onclick="loginStudent()">Start</button>
+      </div>
+    </div>
+
+    <div id="workspace" style="display: none;">
+      <div class="card">
+        <div class="row" style="justify-content: space-between; align-items: center; margin-top: 0;">
+          <h2 style="margin: 0;">Student: <span id="studentLabel"></span></h2>
+          <button class="secondary" onclick="logoutStudent()">Leave Session (Return Test)</button>
+        </div>
+        <p id="lessonHint" class="muted"></p>
+      </div>
+
+      <div class="card">
+        <h2>2. Current Question (Continue)</h2>
+        <p id="questionText" style="font-size: 18px; font-weight: 600;"></p>
+        <div class="row">
+          <input id="answerInput" type="text" placeholder="Enter number only (e.g., 3)" />
+          <button onclick="checkAnswer()">Verify Answer</button>
+        </div>
+        <div id="feedbackBox" class="status"></div>
+      </div>
+
+      <div class="card">
+        <h2>3. List of Saved Errors (Memory)</h2>
+        <div id="memoryList" class="muted">No saved mistakes yet.</div>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    const QUESTIONS = [
+      {
+        id: "q1",
+        topic: "Linear Equation (Sign Rule)",
+        prompt: "Solve: If 2x + 4 = 10, then x = ?",
+        answer: "3",
+        commonTrap: "7",
+        trapReason: "Moving +4 to the right side should subtract (-4), not add (+4)."
+      },
+      {
+        id: "q2",
+        topic: "Linear Equation (Sign Rule)",
+        prompt: "Revision question: If 3x + 5 = 14, then x = ?",
+        answer: "3",
+        commonTrap: "6.33",
+        trapReason: "Moving +5 to the right side gives 14 - 5 = 9; adding it gives the wrong result."
+      },
+      {
+        id: "q3",
+        topic: "Negative Sign Shift",
+        prompt: "Next step: If 2x - 6 = 8, then x = ?",
+        answer: "7",
+        commonTrap: "1",
+        trapReason: "Moving -6 to the right side becomes +6 (8 + 6 = 14), not subtraction."
+      }
+    ];
+
+    const STORAGE_KEY = "bhulfix_geniffy_demo_v2";
+    let currentStudent = "";
+    let activeQuestion = QUESTIONS[0];
+
+    // You can plug in the Geniffy API/SDK call here
+    function loadMistakes(student) {
+      const all = JSON.parse(localStorage.getItem(STORAGE_KEY) || "{}");
+      return all[student.toLowerCase()] || [];
+    }
+
+    function saveMistakes(student, list) {
+      const all = JSON.parse(localStorage.getItem(STORAGE_KEY) || "{}");
+      all[student.toLowerCase()] = list;
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(all));
+    }
+
+    function loginStudent() {
+      const name = document.getElementById("studentInput").value.trim();
+      if (!name) return;
+      currentStudent = name;
+      document.getElementById("loginBox").style.display = "none";
+      document.getElementById("workspace").style.display = "block";
+      document.getElementById("studentLabel").textContent = name;
+      document.getElementById("feedbackBox").style.display = "none";
+      renderSession();
+    }
+
+    function logoutStudent() {
+      currentStudent = "";
+      document.getElementById("workspace").style.display = "none";
+      document.getElementById("loginBox").style.display = "block";
+    }
+
+    function pickNextQuestion(mistakes) {
+      const unresolved = mistakes.find((m) => !m.resolved);
+      if (unresolved) {
+        return QUESTIONS.find((q) => q.id === "q2") || QUESTIONS[0];
+      }
+      const solvedCount = mistakes.filter((m) => m.resolved).length;
+      return QUESTIONS[Math.min(solvedCount, QUESTIONS.length - 1)];
+    }
+
+    function renderSession() {
+      const mistakes = loadMistakes(currentStudent);
+      const unresolved = mistakes.find((m) => !m.resolved);
+      activeQuestion = pickNextQuestion(mistakes);
+
+      document.getElementById("questionText").textContent = activeQuestion.prompt;
+      document.getElementById("answerInput").value = "";
+
+      const hint = document.getElementById("lessonHint");
+      if (unresolved) {
+        hint.textContent = `Previous memory found: "${unresolved.reason}" — serving a revision question on the same rule.`;
+      } else {
+        hint.textContent = "New session is ready. If you make a mistake, the reason will be saved here.";
+      }
+
+      const listEl = document.getElementById("memoryList");
+      if (mistakes.length === 0) {
+        listEl.innerHTML = "No saved mistakes yet.";
+        return;
+      }
+
+      listEl.innerHTML = mistakes
+        .map(
+          (m) => `
+          <div class="mistake ${m.resolved ? "fixed" : ""}">
+            <strong>${m.topic}</strong> (${m.resolved ? "Revised" : "Revision Pending"})<br />
+            Wrong Answer: <code>${m.wrongAnswer}</code> · Reason: ${m.reason}
+          </div>`
+        )
+        .join("");
+    }
+
+    function checkAnswer() {
+      const val = document.getElementById("answerInput").value.trim();
+      const box = document.getElementById("feedbackBox");
+      if (!val) return;
+
+      const mistakes = loadMistakes(currentStudent);
+      box.style.display = "block";
+
+      if (val === activeQuestion.answer) {
+        mistakes.forEach((m) => {
+          if (m.topic === activeQuestion.topic) m.resolved = true;
+        });
+        saveMistakes(currentStudent, mistakes);
+        box.textContent = "Correct answer! The status of the previous mistake has been updated to Revised.";
+        renderSession();
+        return;
+      }
+
+      const reason =
+        val === activeQuestion.commonTrap
+          ? activeQuestion.trapReason
+          : `The correct answer is ${activeQuestion.answer}, but you entered ${val} (check the sign or division step again).`;
+
+      mistakes.unshift({
+        topic: activeQuestion.topic,
+        wrongAnswer: val,
+        reason,
+        resolved: false
+      });
+      saveMistakes(currentStudent, mistakes);
+      box.textContent = `Mistake saved (Save): ${reason}`;
+      renderSession();
+    }
+  </script>
+</body>
+</html>
